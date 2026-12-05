@@ -1,9 +1,16 @@
 import { motion } from 'framer-motion';
-import { AlignCenter, AlignLeft, AlignRight, CircleDashed, Download, Feather, FileCode2, Stamp, Trash2, Upload } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, CircleDashed, Download, Feather, FileCode2, Play, Sparkles, SquareDashed, Stamp, Trash2, Upload } from 'lucide-react';
+import { InkText, inkTextMarkup } from '../components/InkText';
+import { CARD_FORMATS, CardSheet, type CardFormat } from '../components/CardSheet';
+import { PAPER_LABELS } from '../components/Paper';
+import type { OrnamentStyle } from '../components/Tezhip';
+import type { PenKind } from '../engine/calligraphy';
+import { PenSelect } from '../components/PenSelect';
+import type { LetterPaper } from '../engine/letterCodec';
 import { useMemo, useRef, useState } from 'react';
 import { downloadText, slugify, svgToPngBlob, triggerDownload } from '../engine/download';
 import { GOLD_SHADES } from '../engine/ornaments';
-import { SAMPLE_CHARS, glyphPreview, layoutBlock, textOnCircle, type Align } from '../engine/typography';
+import { SAMPLE_CHARS, blockOnCircle, glyphPreview, layoutBlock, type Align } from '../engine/typography';
 import { ACCEPTED_FONTS, SCRIPT_FONT_KEY, useFonts } from '../hooks/useFonts';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 
@@ -17,6 +24,12 @@ interface ScriptState {
   color: string;
   ring: boolean;
   cursive: boolean;
+  gold: boolean;
+  initial: boolean;
+  pen: PenKind;
+  cardPaper: LetterPaper;
+  cardFormat: CardFormat;
+  cardOrnament: OrnamentStyle;
 }
 
 const DEFAULTS: ScriptState = {
@@ -29,6 +42,12 @@ const DEFAULTS: ScriptState = {
   color: '#C6A45C',
   ring: false,
   cursive: false,
+  gold: true,
+  initial: true,
+  pen: 'mono',
+  cardPaper: 'leather',
+  cardFormat: 'square',
+  cardOrnament: 'sade',
 };
 
 const BLOCK_WIDTH = 1000;
@@ -42,9 +61,27 @@ interface Props {
 
 /** Yazı Atölyesi — write sentences in any font (built-in Runik Alfabe by default). */
 export function Script({ notify, hasSeal, onInscribe }: Props) {
-  const { fonts, ready, stack, add, remove } = useFonts();
-  const [s, setS] = useLocalStorage<ScriptState>('sigil-forge:script:v1', DEFAULTS, (raw) => ({ ...DEFAULTS, ...(raw as Partial<ScriptState>) }));
+  const fontsCtx = useFonts();
+  const { fonts, ready, stack, add, remove } = fontsCtx;
+  const [s, setS] = useLocalStorage<ScriptState>('sigil-forge:script:v1', DEFAULTS, (raw) => ({ ...DEFAULTS, ...(raw as Partial<ScriptState>), cardOrnament: 'sade' }));
   const [busy, setBusy] = useState(false);
+  const [replay, setReplay] = useState(0);
+  const [cardBusy, setCardBusy] = useState(false);
+  const exportCard = async () => {
+    setCardBusy(true);
+    try {
+      const { downloadCardPng } = await import('../engine/svgExporter');
+      await downloadCardPng(
+        { text: s.text, fontKey: activeKey, paper: s.cardPaper, format: s.cardFormat, cursive: s.cursive, pen: s.pen, initial: s.initial, gold: s.gold, color: s.color, ornament: s.cardOrnament },
+        fontsCtx,
+      );
+      notify('Kart indirildi');
+    } catch {
+      notify('Kart oluşturulamadı');
+    } finally {
+      setCardBusy(false);
+    }
+  };
   const fileRef = useRef<HTMLInputElement>(null);
   const set = (patch: Partial<ScriptState>) => setS((prev) => ({ ...prev, ...patch }));
 
@@ -55,12 +92,25 @@ export function Script({ notify, hasSeal, onInscribe }: Props) {
   const art = useMemo(() => {
     if (!fontStack || !s.text.trim()) return null;
     if (s.ring) {
-      const d = textOnCircle(s.text, fontStack, { cx: RING.size / 2, cy: RING.size / 2, r: RING.r, size: s.size * 0.7, spacing: s.spacing, centerDeg: -90 });
-      return { d, c: '', w: RING.size, h: RING.size, pad: 0 };
+      const block = blockOnCircle(s.text, fontStack, {
+        cx: RING.size / 2,
+        cy: RING.size / 2,
+        r: RING.r,
+        centerDeg: -90,
+        size: s.size * 0.7,
+        spacing: s.spacing,
+        lineHeight: 1,
+        align: 'left',
+        maxWidth: 1e9,
+        cursive: s.cursive,
+        seed: s.text.length,
+        cursiveStyle: { pen: s.pen },
+      });
+      return { block, w: RING.size, h: RING.size, pad: 0 };
     }
-    const block = layoutBlock(s.text, fontStack, { size: s.size, spacing: s.spacing, lineHeight: s.lineHeight, align: s.align, maxWidth: BLOCK_WIDTH, cursive: s.cursive });
+    const block = layoutBlock(s.text, fontStack, { size: s.size, spacing: s.spacing, lineHeight: s.lineHeight, align: s.align, maxWidth: BLOCK_WIDTH, cursive: s.cursive, initial: s.initial, seed: s.text.length, cursiveStyle: { pen: s.pen } });
     const pad = s.size * 0.5;
-    return { d: block.d, c: block.connectors, w: block.width + pad * 2, h: block.height + pad * 2, pad };
+    return { block, w: block.width + pad * 2, h: block.height + pad * 2, pad };
   }, [fontStack, s]);
 
   const svgString = (px?: number) => {
@@ -71,7 +121,7 @@ export function Script({ notify, hasSeal, onInscribe }: Props) {
     const ring = s.ring
       ? `<circle cx="${RING.size / 2}" cy="${RING.size / 2}" r="${RING.r - 22}" fill="none" stroke="${s.color}" stroke-width="1.5" opacity="0.6"/><circle cx="${RING.size / 2}" cy="${RING.size / 2}" r="${RING.r + s.size * 0.7 + 18}" fill="none" stroke="${s.color}" stroke-width="1.5" opacity="0.6"/>`
       : '';
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${art.w.toFixed(1)} ${art.h.toFixed(1)}">${ring}<g transform="translate(${art.pad} ${art.pad})" fill="${s.color}"><path d="${art.d}"/>${art.c ? `<path d="${art.c}"/>` : ''}</g></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${art.w.toFixed(1)} ${art.h.toFixed(1)}">${ring}${inkTextMarkup(art.block, s.gold ? 'gold' : 'flat', s.color, 'sx', art.pad, art.pad)}</svg>`;
   };
 
   const name = slugify(s.text);
@@ -123,17 +173,17 @@ export function Script({ notify, hasSeal, onInscribe }: Props) {
       </div>
 
       {/* Preview */}
-      <div className="panel panel-corners mt-8 flex min-h-[14rem] items-center justify-center p-4 sm:min-h-[20rem] sm:p-8">
+      <div className="relative panel panel-corners mt-8 flex min-h-[14rem] items-center justify-center p-4 sm:min-h-[20rem] sm:p-8">
         {!ready ? (
           <p className="font-serif italic text-mute">Fontlar yükleniyor…</p>
         ) : art ? (
           <motion.svg
-            key={`${activeKey}-${s.ring}-${s.cursive}`}
+            key={`${activeKey}-${s.ring}-${s.cursive}-${s.initial}-${replay}`}
             viewBox={`0 0 ${art.w} ${art.h}`}
             className={s.ring ? 'w-full max-w-[28rem]' : 'max-h-[60vh] w-full'}
-            initial={{ opacity: 0, filter: 'blur(6px)' }}
-            animate={{ opacity: 1, filter: 'blur(0px)' }}
-            transition={{ duration: 0.8 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.3 }}
             role="img"
             aria-label={s.text}
           >
@@ -143,18 +193,81 @@ export function Script({ notify, hasSeal, onInscribe }: Props) {
                 <circle cx={RING.size / 2} cy={RING.size / 2} r={RING.r + s.size * 0.7 + 18} />
               </g>
             )}
-            <g transform={`translate(${art.pad} ${art.pad})`} fill={s.color} style={{ filter: `drop-shadow(0 0 ${s.size / 9}px ${s.color}55)` }}>
-              <path d={art.d} />
-              {art.c && <path d={art.c} />}
+            <g style={{ filter: `drop-shadow(0 0 ${s.size / 10}px ${s.color}44)` }}>
+              <InkText block={art.block} look={s.gold ? 'gold' : 'flat'} color={s.color} id="sp" x={art.pad} y={art.pad} animate={replay > 0 || s.cursive} speed={0.55} />
             </g>
           </motion.svg>
         ) : (
           <p className="font-serif italic text-mute">Aşağıya bir cümle yaz.</p>
         )}
+        {art && (
+          <button className="absolute right-3 top-3 flex items-center gap-1.5 font-display text-[0.55rem] tracking-[0.2em] text-mute uppercase hover:text-gold" onClick={() => setReplay((r) => r + 1)}>
+            <Play size={12} /> Yeniden yaz
+          </button>
+        )}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button className="chip flex items-center gap-1.5" data-active={s.gold} onClick={() => set({ gold: !s.gold })}>
+          <Sparkles size={12} /> Altın varak
+        </button>
+        <button className="chip flex items-center gap-1.5 disabled:opacity-30" data-active={s.initial && !s.ring} disabled={s.ring} title={s.ring ? 'Halka yazıda baş harf süsü kullanılmaz' : undefined} onClick={() => set({ initial: !s.initial })}>
+          <SquareDashed size={12} /> Süslü baş harf
+        </button>
+        {s.cursive && <PenSelect value={s.pen} onChange={(pen) => set({ pen })} />}
       </div>
 
+      {/* Card */}
+      <section className="panel mt-6 grid gap-5 p-5 sm:grid-cols-[1fr_1.1fr]">
+        <div className="min-w-0 space-y-4">
+          <p className="label">Kart olarak dışa aktar</p>
+          <p className="font-serif text-base italic text-mute">Cümlen çerçeveli bir kart olur; paylaşmak ya da saklamak için PNG indir.</p>
+          <div>
+            <p className="label mb-2">Kâğıt</p>
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(PAPER_LABELS) as LetterPaper[]).map((p) => (
+                <button key={p} className="chip" data-active={s.cardPaper === p} onClick={() => set({ cardPaper: p })}>
+                  {PAPER_LABELS[p]}
+                </button>
+              ))}
+
+            </div>
+          </div>
+          <div>
+            <p className="label mb-2">Boyut</p>
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(CARD_FORMATS) as CardFormat[]).map((f) => (
+                <button key={f} className="chip" data-active={s.cardFormat === f} onClick={() => set({ cardFormat: f })}>
+                  {CARD_FORMATS[f].label} · {CARD_FORMATS[f].px.join('×')}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button className="btn btn-primary w-full" disabled={!s.text.trim() || cardBusy} onClick={() => void exportCard()}>
+            <Download size={14} /> {cardBusy ? 'Hazırlanıyor…' : 'Kartı indir (PNG)'}
+          </button>
+        </div>
+        <div className="mx-auto w-full max-w-[22rem] min-w-0">
+          {ready && s.text.trim() && (
+            <CardSheet
+              text={s.text}
+              fontKey={activeKey}
+              paper={s.cardPaper}
+              format={s.cardFormat}
+              cursive={s.cursive}
+              pen={s.pen}
+              initial={s.initial}
+              gold={s.gold}
+              color={s.color}
+              ornament={s.cardOrnament}
+              idPrefix="cardpv"
+              className="w-full shadow-[0_0_50px_-20px_rgba(198,164,92,0.5)]"
+            />
+          )}
+        </div>
+      </section>
+
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
-        <button className={`btn px-2 text-[0.58rem] ${s.cursive ? 'btn-primary' : ''}`} disabled={s.ring} onClick={() => set({ cursive: !s.cursive })} title="Deneysel: harfleri el yazısı gibi birleştirir">
+        <button className={`btn px-2 text-[0.58rem] ${s.cursive ? 'btn-primary' : ''}`} onClick={() => set({ cursive: !s.cursive })} title="Deneysel: harfleri el yazısı gibi birleştirir">
           <Feather size={14} /> {s.cursive ? 'Düz harfler' : 'El yazısı'}
         </button>
         <button className="btn px-2 text-[0.58rem]" disabled={!art || busy} onClick={() => void exportPng()}>

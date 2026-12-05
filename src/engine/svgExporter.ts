@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { SigilRenderer } from '../components/SigilRenderer';
 import { FontsContext, type FontsContextValue } from '../hooks/useFonts';
 import type { SigilResult, SigilStyle } from '../types/sigil';
+import { CARD_FORMATS, CardSheet, type CardProps } from '../components/CardSheet';
 import { LetterSheet } from '../components/LetterSheet';
 import { slugify, svgToPngBlob, triggerDownload } from './download';
 import type { Letter } from './letterCodec';
@@ -59,4 +60,12 @@ export async function downloadLetterPng(letter: Letter, fontKey: string, fonts: 
   const svg = markup.replace('<svg ', `<svg width="${px}" height="${H}" `);
   const blob = await svgToPngBlob(svg, px, H);
   triggerDownload(blob, `mektup-${slugify(letter.subject || letter.to || 'mühür')}.png`);
+}
+
+// ── Cards ───────────────────────────────────────────────────
+export async function downloadCardPng(props: CardProps, fonts: FontsContextValue) {
+  const markup = renderToStaticMarkup(createElement(FontsContext.Provider, { value: fonts }, createElement(CardSheet, { ...props, animate: false, idPrefix: 'cx' })));
+  const [w, h] = CARD_FORMATS[props.format].px;
+  const blob = await svgToPngBlob(markup.replace('<svg ', `<svg width="${w}" height="${h}" `), w, h);
+  triggerDownload(blob, `kart-${slugify(props.text)}.png`);
 }

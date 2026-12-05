@@ -1,11 +1,11 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Copy, Download, Feather, KeyRound, Link2, Lock, MailOpen, Send, Share2, Stamp } from 'lucide-react';
+import { Check, Copy, Download, Feather, KeyRound, Link2, Lock, MailOpen, Play, Send, Share2, SquareDashed, Stamp } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { LetterSheet, formatDate } from '../components/LetterSheet';
+import { LetterSheet, formatDate, plainSealStyle, sealName } from '../components/LetterSheet';
 import { PlanetPicker } from '../components/PlanetPicker';
+import { PenSelect } from '../components/PenSelect';
 import { SigilRenderer } from '../components/SigilRenderer';
 import { NeedsPassword, WrongPassword, decodeLetter, encodeLetter, extractCode, isEncrypted, letterLink, type Letter as LetterData } from '../engine/letterCodec';
-import { DEFAULT_STYLE } from '../engine/ornaments';
 import { defaultSettings, generateSigil } from '../engine/sigilGenerator';
 import { SCRIPT_FONT_KEY, useFonts } from '../hooks/useFonts';
 import { useLocalStorage } from '../hooks/useLocalStorage';
@@ -24,7 +24,10 @@ const DRAFT: LetterData = {
   body: '',
   date: today(),
   planet: 'saturn',
-  cursive: false,
+  cursive: true,
+  paper: 'leather',
+  initial: true,
+  pen: 'mono',
 };
 
 interface Props {
@@ -83,6 +86,7 @@ function Compose({ notify }: Props) {
   const [password, setPassword] = useState('');
   const [usePassword, setUsePassword] = useState(false);
   const [latin, setLatin] = useState(false);
+  const [replay, setReplay] = useState(0);
   const [code, setCode] = useState<string | null>(null);
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -167,10 +171,29 @@ function Compose({ notify }: Props) {
           <p className="label mb-2">Mührün gezegeni</p>
           <PlanetPicker value={draft.planet} onChange={(planet) => set({ planet })} />
         </div>
+        <div>
+          <p className="label mb-2">Kâğıt</p>
+          <div className="flex gap-2">
+            {(
+              [
+                ['leather', 'Siyah deri'],
+                ['parchment', 'Yanık parşömen'],
+              ] as const
+            ).map(([v, l]) => (
+              <button key={v} className="chip" data-active={draft.paper === v} onClick={() => set({ paper: v })}>
+                {l}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="flex flex-wrap gap-2">
           <button className="chip flex items-center gap-1.5" data-active={draft.cursive} onClick={() => set({ cursive: !draft.cursive })}>
-            <Feather size={12} /> El yazısı (deneysel)
+            <Feather size={12} /> El yazısı
           </button>
+          <button className="chip flex items-center gap-1.5" data-active={draft.initial} onClick={() => set({ initial: !draft.initial })}>
+            <SquareDashed size={12} /> Süslü baş harf
+          </button>
+          {draft.cursive && <PenSelect value={draft.pen ?? 'mono'} onChange={(pen) => set({ pen })} />}
           <button className="chip flex items-center gap-1.5" data-active={usePassword} onClick={() => { setUsePassword(!usePassword); setCode(null); }}>
             <Lock size={12} /> Şifreli
           </button>
@@ -217,12 +240,17 @@ function Compose({ notify }: Props) {
       <section className="min-w-0">
         <div className="mb-2 flex items-center justify-between">
           <p className="label">Önizleme</p>
-          <button className="chip" data-active={latin} onClick={() => setLatin(!latin)}>
-            {latin ? 'Runik göster' : 'Latin harfleriyle'}
-          </button>
+          <div className="flex gap-2">
+            <button className="chip flex items-center gap-1.5" onClick={() => setReplay((r) => r + 1)}>
+              <Play size={11} /> Yazılışı izle
+            </button>
+            <button className="chip" data-active={latin} onClick={() => setLatin(!latin)}>
+              {latin ? 'Runik göster' : 'Latin harfleriyle'}
+            </button>
+          </div>
         </div>
         <div className="lg:sticky lg:top-24">
-          <LetterSheet letter={{ ...draft, date: today() }} fontKey={latin ? LATIN_KEY : SCRIPT_FONT_KEY} className="w-full shadow-[0_0_60px_-20px_rgba(198,164,92,0.4)]" idPrefix="compose" />
+          <LetterSheet key={replay} animate={replay > 0} letter={{ ...draft, date: today() }} fontKey={latin ? LATIN_KEY : SCRIPT_FONT_KEY} plain={latin} className="w-full shadow-[0_0_60px_-20px_rgba(198,164,92,0.4)]" idPrefix="compose" />
         </div>
       </section>
     </div>
@@ -243,6 +271,16 @@ function Reader({ notify, initialCode }: Props & { initialCode: string | null })
   const [letter, setLetter] = useState<LetterData | null>(null);
   const [stage, setStage] = useState<Stage>('input');
   const [latin, setLatin] = useState(false);
+  const [breaking, setBreaking] = useState(false);
+
+  const breakSeal = () => {
+    if (breaking) return;
+    setBreaking(true);
+    setTimeout(() => {
+      setStage('open');
+      setBreaking(false);
+    }, 2100);
+  };
 
   const open = async (text = input) => {
     setError(null);
@@ -275,7 +313,7 @@ function Reader({ notify, initialCode }: Props & { initialCode: string | null })
 
   const seal = useMemo(() => {
     if (!letter) return null;
-    return generateSigil(letter.from.trim() || letter.to.trim() || 'Sigil', defaultSettings(letter.planet)) ?? generateSigil('Sigil', defaultSettings(letter.planet));
+    return generateSigil(sealName(letter), defaultSettings(letter.planet));
   }, [letter]);
 
   return (
@@ -318,21 +356,32 @@ function Reader({ notify, initialCode }: Props & { initialCode: string | null })
               {letter.date && formatDate(letter.date)}
             </p>
             <motion.button
-              onClick={() => setStage('open')}
+              onClick={breakSeal}
               className="group relative mt-6 w-[min(80vw,22rem)]"
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
+              whileHover={breaking ? undefined : { scale: 1.03 }}
+              whileTap={breaking ? undefined : { scale: 0.97 }}
+              animate={breaking ? { scale: [1, 0.94, 1.32], rotate: [0, -4, 12], opacity: [1, 1, 0], filter: ['blur(0px)', 'blur(0px)', 'blur(8px)'] } : { scale: 1, rotate: 0, opacity: 1 }}
+              transition={breaking ? { duration: 2.2, times: [0, 0.3, 1], ease: 'easeInOut' } : { duration: 0.3 }}
               aria-label="Mührü kır ve mektubu aç"
             >
               <div className="absolute inset-[12%] rounded-full bg-gold/15 blur-3xl transition-opacity group-hover:opacity-100" />
+              {breaking && (
+                <motion.div
+                  className="absolute inset-0 rounded-full"
+                  style={{ background: 'radial-gradient(circle, rgba(246,231,184,0.65), rgba(198,164,92,0.15) 45%, transparent 70%)' }}
+                  initial={{ opacity: 0, scale: 0.4 }}
+                  animate={{ opacity: [0, 1, 0], scale: [0.4, 1.1, 1.8] }}
+                  transition={{ duration: 2.2, times: [0, 0.4, 1] }}
+                />
+              )}
               <SigilRenderer
                 result={seal}
-                style={{ ...DEFAULT_STYLE, showGrid: false, showNumbers: false, glow: 0.9, strokeWidth: 7, borderStyle: 'runic', inscription: { ...DEFAULT_STYLE.inscription, text: letter.from, fontKey: SCRIPT_FONT_KEY, size: 50, spacing: 10 } }}
+                style={{ ...plainSealStyle('#C6A45C', 11), glow: 0.9 }}
                 animate
                 className="relative w-full"
               />
             </motion.button>
-            <button className="btn btn-primary mt-8 px-8" onClick={() => setStage('open')}>
+            <button className="btn btn-primary mt-8 px-8" disabled={breaking} onClick={breakSeal}>
               <Stamp size={15} /> Mührü kır
             </button>
             <button className="label mt-6 hover:text-gold" onClick={() => setStage('input')}>
@@ -352,14 +401,14 @@ function Reader({ notify, initialCode }: Props & { initialCode: string | null })
               </button>
             </div>
             <motion.div
-              initial={{ clipPath: 'inset(0 0 100% 0)', filter: 'blur(4px)' }}
-              animate={{ clipPath: 'inset(0 0 0% 0)', filter: 'blur(0px)' }}
-              transition={{ duration: 1.6, ease: [0.22, 1, 0.36, 1] }}
+              initial={{ clipPath: 'inset(0 0 100% 0)', filter: 'blur(6px)', y: 24, opacity: 0.4 }}
+              animate={{ clipPath: 'inset(0 0 0% 0)', filter: 'blur(0px)', y: 0, opacity: 1 }}
+              transition={{ duration: 3.4, ease: [0.25, 0.8, 0.3, 1] }}
               className="relative"
             >
               <AnimatePresence mode="wait">
                 <motion.div key={latin ? 'lat' : 'run'} initial={{ opacity: 0, filter: 'blur(6px)' }} animate={{ opacity: 1, filter: 'blur(0px)' }} exit={{ opacity: 0, filter: 'blur(6px)' }} transition={{ duration: 0.5 }}>
-                  <LetterSheet letter={letter} fontKey={latin ? LATIN_KEY : SCRIPT_FONT_KEY} className="w-full shadow-[0_0_80px_-20px_rgba(198,164,92,0.45)]" idPrefix={latin ? 'rl' : 'rr'} />
+                  <LetterSheet letter={letter} fontKey={latin ? LATIN_KEY : SCRIPT_FONT_KEY} plain={latin} animate className="w-full shadow-[0_0_80px_-20px_rgba(198,164,92,0.45)]" idPrefix={latin ? 'rl' : 'rr'} />
                 </motion.div>
               </AnimatePresence>
             </motion.div>

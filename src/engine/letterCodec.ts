@@ -1,4 +1,5 @@
 import type { PlanetId } from '../types/sigil';
+import type { PenKind } from './calligraphy';
 
 // ─────────────────────────────────────────────────────────────
 //  Letter codec: a letter ⇄ a short shareable code.
@@ -15,7 +16,13 @@ export interface Letter {
   date: string; // YYYY-MM-DD
   planet: PlanetId;
   cursive: boolean;
+  paper: LetterPaper;
+  initial: boolean;
+  pen?: PenKind;
+  ornament?: 'tezhip' | 'sade';
 }
+
+export type LetterPaper = 'leather' | 'parchment';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -119,6 +126,10 @@ export async function decodeLetter(code: string, password?: string): Promise<Let
     date: String(raw.date ?? ''),
     planet: (raw.planet ?? 'saturn') as PlanetId,
     cursive: raw.cursive === true,
+    paper: raw.paper === 'parchment' ? 'parchment' : 'leather',
+    initial: raw.initial !== false,
+    pen: raw.pen === 'fine' || raw.pen === 'broad' || raw.pen === 'hat' ? raw.pen : 'mono',
+    ornament: raw.ornament === 'sade' ? 'sade' : 'tezhip',
   };
 }
 

@@ -95,13 +95,17 @@ export function penPolyline(points: Pt[], pen: Pen): string {
 
 /** A calligraphic dot: a short twist of the nib, diamond-like. */
 export function penDot(c: Pt, r: number, pen: Pen): string {
-  const k = Math.max(r * 0.9, pen.length * 0.35);
+  // Sweep the nib a short way across its own edge: a rhombus, like a reed-pen nokta.
+  const a = (pen.angle * Math.PI) / 180;
+  const k = Math.max(r * 0.55, pen.length * 0.32);
+  const px = Math.sin(a) * k;
+  const py = Math.cos(a) * k;
   return penPolyline(
     [
-      [c[0] - k * 0.25, c[1] - k * 0.35],
-      [c[0] + k * 0.25, c[1] + k * 0.35],
+      [c[0] - px / 2, c[1] - py / 2],
+      [c[0] + px / 2, c[1] + py / 2],
     ],
-    { ...pen, length: pen.length * 0.85 },
+    { ...pen, length: pen.length * 0.62 },
   );
 }
 
@@ -142,4 +146,81 @@ export function skeletonJoinPoints(strokes: Pt[][]): { entry: Pt; exit: Pt } | n
   const exit = band.reduce((m, p) => (p[0] > m[0] ? p : m), band[0]);
   const entry = band.reduce((m, p) => (p[0] < m[0] ? p : m), band[0]);
   return { entry, exit };
+}
+
+/** Like penPolyline, but the nib shrinks/grows along the stroke (scale(t), t = 0…1) — for tapering tails. */
+export function penVariable(points: Pt[], pen: Pen, scale: (t: number) => number): string {
+  if (points.length < 2) return penPolyline(points, pen);
+  let d = '';
+  const n = points.length - 1;
+  for (let i = 1; i <= n; i++) {
+    const k = scale((i - 0.5) / n);
+    d += penPolyline([points[i - 1], points[i]], { ...pen, length: pen.length * k, thickness: pen.thickness * Math.max(k, 0.55) });
+  }
+  return d;
+}
+
+// ─────────────────────────────────────────────────────────────
+//  Pen kinds
+// ─────────────────────────────────────────────────────────────
+
+export type PenKind = 'fine' | 'broad' | 'mono' | 'hat';
+
+export const PEN_LABELS: Record<PenKind, string> = {
+  mono: 'Akıcı',
+  hat: 'Hat',
+  fine: 'İnce',
+  broad: 'Kalın',
+};
+
+/** A writing tool: a flat nib (thick–thin contrast) or a round ballpoint (even line). */
+export type Nib = { kind: 'flat'; pen: Pen } | { kind: 'round'; width: number };
+
+export function nibFor(kind: PenKind, size: number): { letter: Nib; join: Nib } {
+  if (kind === 'mono') {
+    const w = size * 0.068;
+    return { letter: { kind: 'round', width: w }, join: { kind: 'round', width: w * 0.62 } };
+  }
+  if (kind === 'hat') {
+    // Kamış kalem: the reed is held so horizontals swell and verticals thin;
+    // joins are drawn with the same reed as keşide (elongations), dots become rhombi.
+    const reed: Pen = { length: size * 0.13, thickness: size * 0.014, angle: 72 };
+    return { letter: { kind: 'flat', pen: reed }, join: { kind: 'flat', pen: { ...reed, length: reed.length * 0.85 } } };
+  }
+  const pen: Pen =
+    kind === 'broad'
+      ? { length: size * 0.135, thickness: size * 0.019, angle: 32 }
+      : { length: size * 0.088, thickness: size * 0.012, angle: 38 };
+  return { letter: { kind: 'flat', pen }, join: { kind: 'flat', pen: { length: pen.length * 0.38, thickness: pen.thickness * 0.9, angle: pen.angle } } };
+}
+
+function circlePts(c: Pt, r: number, n = 14): Pt[] {
+  return Array.from({ length: n }, (_, i) => [c[0] + r * Math.cos((i / n) * Math.PI * 2), c[1] + r * Math.sin((i / n) * Math.PI * 2)] as Pt);
+}
+
+/** Round pen: every segment is a capsule (hull of two discs). */
+function roundPolyline(points: Pt[], w: number): string {
+  const r = w / 2;
+  if (points.length === 1) return polygon(hull(circlePts(points[0], r)));
+  let d = '';
+  for (let i = 1; i < points.length; i++) d += polygon(hull([...circlePts(points[i - 1], r), ...circlePts(points[i], r)]));
+  return d;
+}
+
+export function nibPolyline(points: Pt[], nib: Nib): string {
+  return nib.kind === 'flat' ? penPolyline(points, nib.pen) : roundPolyline(points, nib.width);
+}
+
+export function nibDot(c: Pt, r: number, nib: Nib): string {
+  return nib.kind === 'flat' ? penDot(c, r, nib.pen) : polygon(hull(circlePts(c, Math.max(nib.width * 0.75, r * 0.85), 18)));
+}
+
+/** Variable-width stroke (tapering tails). */
+export function nibVariable(points: Pt[], nib: Nib, scale: (t: number) => number): string {
+  if (nib.kind === 'flat') return penVariable(points, nib.pen, scale);
+  if (points.length < 2) return roundPolyline(points, nib.width);
+  let d = '';
+  const n = points.length - 1;
+  for (let i = 1; i <= n; i++) d += roundPolyline([points[i - 1], points[i]], nib.width * Math.max(0.2, scale((i - 0.5) / n)));
+  return d;
 }
