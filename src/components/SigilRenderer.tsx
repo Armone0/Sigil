@@ -1,6 +1,8 @@
 import { motion } from 'framer-motion';
 import { useContext, useId, useMemo, type ReactNode, type Ref } from 'react';
 import { drawOrnament } from '../engine/ornaments';
+import { meetings } from '../engine/pairKnots';
+import { generateSigil } from '../engine/sigilGenerator';
 import { textOnCircle } from '../engine/typography';
 import { FontsContext } from '../hooks/useFonts';
 import type { SigilResult, SigilStyle } from '../types/sigil';
@@ -343,6 +345,64 @@ export function SigilRenderer({
   })();
 
   const glowId = `${uid}-glow`;
+
+  // ── Partner (çift mühür): a second name on the same square ──
+  const partnerName = style.partner?.name.trim() ?? '';
+  const partner = useMemo(() => (bare || !partnerName ? null : generateSigil(partnerName, result.settings)), [bare, partnerName, result.settings]);
+  const knots = useMemo(() => (partner && style.partner?.knots ? meetings(result, partner) : []), [partner, result, style.partner?.knots]);
+  const partnerLayer = (() => {
+    if (!partner || isPartial || !style.partner) return null;
+    const pc = style.partner.color;
+    const pg = partner.geometry;
+    const props = { fill: 'none', stroke: pc, strokeWidth: sw, strokeLinecap: style.lineCap, strokeLinejoin: 'round' as const };
+    const pDelay = delay + drawTime * 0.45;
+    const knotSize = sw * 0.7 + 5;
+    return (
+      <g>
+        {style.glow > 0 && (
+          <g filter={`url(#${glowId})`} opacity={style.glow * 0.8}>
+            <path d={pg.pathD} {...props} strokeWidth={sw * 1.6} />
+          </g>
+        )}
+        {animate ? (
+          <motion.path d={pg.pathD} {...props} initial={{ pathLength: 0, opacity: 0.2 }} animate={{ pathLength: 1, opacity: 1 }} transition={{ duration: drawTime, delay: pDelay, ease: [0.65, 0, 0.35, 1] }} />
+        ) : (
+          <path d={pg.pathD} {...props} />
+        )}
+        {pg.loops.map((l, i) => (
+          <circle key={`pl${i}`} cx={r2(l.x)} cy={r2(l.y - l.r)} r={r2(l.r)} fill="none" stroke={pc} strokeWidth={sw * 0.8} />
+        ))}
+        {style.markerStyle !== 'none' && (
+          <>
+            <circle cx={r2(pg.start.x)} cy={r2(pg.start.y)} r={r2(4 + sw * 0.8)} fill="none" stroke={pc} strokeWidth={sw * 0.6} />
+            <circle cx={r2(pg.end.x)} cy={r2(pg.end.y)} r={r2(2.5 + sw * 0.5)} fill={pc} />
+          </>
+        )}
+        {knots.map((k, i) => {
+          const node = (
+            <rect
+              x={r2(k.x - knotSize / 2)}
+              y={r2(k.y - knotSize / 2)}
+              width={r2(knotSize)}
+              height={r2(knotSize)}
+              fill="#f3e6c4"
+              stroke="#0a0907"
+              strokeWidth={1.5}
+              transform={`rotate(45 ${r2(k.x)} ${r2(k.y)})`}
+            />
+          );
+          return animate ? (
+            <motion.g key={`k${i}`} initial={{ opacity: 0, scale: 0.4 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: pDelay + drawTime + i * 0.12, duration: 0.4 }} style={{ transformOrigin: `${r2(k.x)}px ${r2(k.y)}px` }}>
+              {node}
+            </motion.g>
+          ) : (
+            <g key={`k${i}`}>{node}</g>
+          );
+        })}
+      </g>
+    );
+  })();
+
   const pad = 40;
 
   return (
@@ -392,6 +452,7 @@ export function SigilRenderer({
         {mainPath}
         {loops}
         {markers}
+        {partnerLayer}
         {inscriptionD &&
           (animate ? (
             <motion.path d={inscriptionD} fill={color} initial={{ opacity: 0 }} animate={{ opacity: 0.92 }} transition={{ delay: delay + 0.4, duration: 1.4 }} />

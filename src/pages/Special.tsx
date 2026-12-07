@@ -1,17 +1,18 @@
-import { AnimatePresence, motion } from 'framer-motion';
-import { Download, Heart, LocateFixed, Scissors, StickyNote, Sunrise } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Download, LocateFixed, PenTool, Scissors } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { DatePicker, ListPicker, TimePicker } from '../components/DatePicker';
 import { PlanetPicker } from '../components/PlanetPicker';
 import { SigilRenderer } from '../components/SigilRenderer';
-import { StickerMaker } from '../components/StickerMaker';
 import { plainSealStyle } from '../components/sealStyle';
 import { slugify, svgToPngBlob, triggerDownload } from '../engine/download';
 import { KAMEAS } from '../engine/magicSquare';
+import { meetings } from '../engine/pairKnots';
 import { moonInfo, planetaryDay } from '../engine/planetHours';
 import { defaultSettings, generateSigil } from '../engine/sigilGenerator';
 import { useLocalStorage } from '../hooks/useLocalStorage';
-import type { PlanetId, SigilResult } from '../types/sigil';
+import { DEFAULT_STYLE } from '../engine/ornaments';
+import type { PlanetId, SigilSettings, SigilStyle } from '../types/sigil';
 
 const GOLD = '#C6A45C';
 const RED = '#cf5040';
@@ -19,44 +20,6 @@ const IVORY = '#f3e6c4';
 
 interface Props {
   notify: (msg: string) => void;
-}
-
-type Tab = 'pair' | 'birth' | 'sticker';
-
-/** Özel mühürler — two people on one square, and the sky of the hour you were born. */
-export function Special({ notify }: Props) {
-  const [tab, setTab] = useState<Tab>('pair');
-  const tabs: [Tab, string, typeof Heart][] = [
-    ['pair', 'Çift mühür', Heart],
-    ['birth', 'Doğum anı', Sunrise],
-    ['sticker', 'Çıkartma', StickyNote],
-  ];
-  return (
-    <div className="mx-auto max-w-6xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
-      <div className="text-center">
-        <p className="label">Altıncı Bölüm</p>
-        <h1 className="gold-text mt-2 font-display text-4xl tracking-[0.2em] sm:text-5xl">ÖZEL MÜHÜRLER</h1>
-        <p className="mt-2 font-serif text-lg italic text-mute">İki ismin buluştuğu yerler, doğduğun saatin göğü, yapıştırılacak mühürler.</p>
-      </div>
-      <div className="mx-auto mt-8 flex max-w-xl border border-gold/20">
-        {tabs.map(([id, label, Icon]) => (
-          <button
-            key={id}
-            onClick={() => setTab(id)}
-            className={`relative flex flex-1 items-center justify-center gap-1.5 py-3 font-display text-[0.58rem] tracking-[0.12em] uppercase transition-colors sm:gap-2 sm:text-[0.65rem] sm:tracking-[0.25em] ${tab === id ? 'text-gold' : 'text-mute hover:text-ivory'}`}
-          >
-            {tab === id && <motion.span layoutId="special-tab" className="absolute inset-0 bg-gold/10" />}
-            <Icon size={14} className="relative" /> <span className="relative">{label}</span>
-          </button>
-        ))}
-      </div>
-      <AnimatePresence mode="wait">
-        <motion.div key={tab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
-          {tab === 'pair' ? <PairSeal notify={notify} /> : tab === 'birth' ? <BirthSeal notify={notify} /> : <StickerMaker notify={notify} />}
-        </motion.div>
-      </AnimatePresence>
-    </div>
-  );
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -102,63 +65,7 @@ function Field({ id, label, value, onChange, type = 'text', placeholder }: { id:
 
 type P = { x: number; y: number };
 
-/** Turn one segment's path (M … L | Q | C …) into a short polyline, so bent lanes are followed exactly. */
-function sample(d: string): P[] {
-  const n = d.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
-  const p0 = { x: n[0], y: n[1] };
-  const cmd = d.replace(/^M[^A-Z]*/, '').trim()[0];
-  if (cmd === 'Q') {
-    const c = { x: n[2], y: n[3] };
-    const e = { x: n[4], y: n[5] };
-    return Array.from({ length: 17 }, (_, i) => {
-      const t = i / 16;
-      const u = 1 - t;
-      return { x: u * u * p0.x + 2 * u * t * c.x + t * t * e.x, y: u * u * p0.y + 2 * u * t * c.y + t * t * e.y };
-    });
-  }
-  if (cmd === 'C') {
-    const [c1, c2, e] = [
-      { x: n[2], y: n[3] },
-      { x: n[4], y: n[5] },
-      { x: n[6], y: n[7] },
-    ];
-    return Array.from({ length: 21 }, (_, i) => {
-      const t = i / 20;
-      const u = 1 - t;
-      return {
-        x: u * u * u * p0.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * e.x,
-        y: u * u * u * p0.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * e.y,
-      };
-    });
-  }
-  return [p0, { x: n[2], y: n[3] }];
-}
-
-/** Where the two traces cross — the knots of the pair seal. */
-function meetings(a: SigilResult, b: SigilResult): P[] {
-  const lines = (r: SigilResult) =>
-    r.geometry.segments.flatMap((sg) => {
-      const pts = sample(sg.d);
-      return pts.slice(1).map((q, i) => [pts[i], q] as const);
-    });
-  const out: P[] = [];
-  const add = (p: P) => {
-    if (!out.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 8)) out.push(p);
-  };
-  const lb = lines(b);
-  for (const [p1, p2] of lines(a)) {
-    for (const [p3, p4] of lb) {
-      const d = (p2.x - p1.x) * (p4.y - p3.y) - (p2.y - p1.y) * (p4.x - p3.x);
-      if (Math.abs(d) < 1e-9) continue;
-      const t = ((p3.x - p1.x) * (p4.y - p3.y) - (p3.y - p1.y) * (p4.x - p3.x)) / d;
-      const u = ((p3.x - p1.x) * (p2.y - p1.y) - (p3.y - p1.y) * (p2.x - p1.x)) / d;
-      if (t >= -1e-6 && t <= 1 + 1e-6 && u >= -1e-6 && u <= 1 + 1e-6) add({ x: p1.x + t * (p2.x - p1.x), y: p1.y + t * (p2.y - p1.y) });
-    }
-  }
-  return out;
-}
-
-function PairSeal({ notify }: Props) {
+export function PairSeal({ notify, onOpen }: Props & { onOpen: (name: string, settings: SigilSettings, style: SigilStyle) => void }) {
   const [names, setNames] = useLocalStorage<{ a: string; b: string; planet: PlanetId }>('sigil-forge:pair:v1', { a: '', b: '', planet: 'venus' });
   const [split, setSplit] = useState(false);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -269,9 +176,18 @@ function PairSeal({ notify }: Props) {
                 <Download size={14} /> {names.b} yarısı
               </button>
             </div>
-            <button className="btn btn-primary w-full" onClick={() => void saveWhole()}>
-              <Download size={15} /> Bütün mührü indir
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button className="btn btn-primary px-2 text-[0.6rem]" onClick={() => void saveWhole()}>
+                <Download size={14} /> Bütün mühür
+              </button>
+              <button
+                className="btn px-2 text-[0.6rem]"
+                onClick={() => onOpen(names.a, settings, { ...DEFAULT_STYLE, color: GOLD, partner: { name: names.b, color: RED, knots: true } })}
+                title="Çift mührü editörde süsle, Grimoire'a kaydet"
+              >
+                <PenTool size={14} /> Editörde aç
+              </button>
+            </div>
           </div>
         )}
       </section>
@@ -369,7 +285,7 @@ function moonPath(cx: number, cy: number, r: number, phase: number): string | nu
   return `M ${cx} ${cy - r} A ${r} ${r} 0 0 ${waxing ? 1 : 0} ${cx} ${cy + r} A ${rx} ${r} 0 0 ${sweep} ${cx} ${cy - r} Z`;
 }
 
-function BirthSeal({ notify }: Props) {
+export function BirthSeal({ notify, onOpen }: Props & { onOpen: (name: string, settings: SigilSettings, style: SigilStyle) => void }) {
   const [input, setInput] = useLocalStorage<BirthInput>('sigil-forge:birth:v1', { name: '', date: '', time: '12:00', place: 'İstanbul', lat: 41.0082, lon: 28.9784 });
   const [locating, setLocating] = useState(false);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -457,9 +373,15 @@ function BirthSeal({ notify }: Props) {
             <p className="text-sm italic text-mute">
               Mühür {k.name} karesine çizildi. Çevredeki çark o günün 24 saati; seninki parlıyor. Tepedeki ay, o gecenin ayı.
             </p>
-            <button className="btn btn-primary mt-2 w-full" onClick={() => svgRef.current && void downloadSvg(svgRef.current, `dogum-muhru-${slugify(input.name)}.png`).then(() => notify('Doğum mührü indirildi'))}>
-              <Download size={15} /> Mührü indir
-            </button>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <button className="btn btn-primary px-2 text-[0.6rem]" onClick={() => svgRef.current && void downloadSvg(svgRef.current, `dogum-muhru-${slugify(input.name)}.png`).then(() => notify('Doğum mührü indirildi'))}>
+                <Download size={14} /> Mührü indir
+              </button>
+              <button className="btn px-2 text-[0.6rem]" onClick={() => onOpen(input.name, defaultSettings(planet), { ...DEFAULT_STYLE })} title="Sigili editörde süsle, Grimoire'a kaydet">
+                <PenTool size={14} /> Editörde aç
+              </button>
+            </div>
+            <p className="font-serif text-xs italic text-mute">Editöre sigil ve gezegen karesi gider; saat çarkı yalnızca bu görselde.</p>
           </div>
         )}
         {at && !day && <p className="font-serif text-sm italic text-[#d9907a]">Bu tarih ve yerde güneş doğmuyor ya da batmıyor; saat hesaplanamadı.</p>}

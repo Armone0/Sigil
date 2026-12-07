@@ -105,6 +105,8 @@ export interface SigilStyle {
   lineCap: 'round' | 'square';
   ornaments: Ornament[];
   inscription: Inscription;
+  /** Çift mühür: a second name traced on the same square, in its own colour. */
+  partner?: Partner;
 }
 
 export interface SigilPoint {
@@ -168,6 +170,13 @@ export interface SigilResult {
   settings: SigilSettings;
   kamea: Kamea;
   geometry: SigilGeometry;
+}
+
+export interface Partner {
+  name: string;
+  color: string;
+  /** Mark where the two traces cross. */
+  knots: boolean;
 }
 
 /** One page of the Digital Grimoire. */

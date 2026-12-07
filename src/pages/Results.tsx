@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { BookmarkPlus, Download, Eye, FileCode2, PenTool, RefreshCw, Smartphone } from 'lucide-react';
+import { BookmarkPlus, Download, Eye, FileCode2, PenTool, RefreshCw, Smartphone, StickyNote } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { SaturnSquare } from '../components/SaturnSquare';
 import { SigilRenderer } from '../components/SigilRenderer';
@@ -19,11 +19,12 @@ interface Props {
   onPng: () => Promise<void>;
   onSvg: () => void;
   onWallpaper: (paper: 'leather' | 'parchment') => Promise<void>;
+  onSticker: () => void;
 }
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
-export function Results({ result, style, onRegenerate, onSwitchPlanet, onSave, onConstruction, onEditor, onPng, onSvg, onWallpaper }: Props) {
+export function Results({ result, style, onRegenerate, onSwitchPlanet, onSave, onConstruction, onEditor, onPng, onSvg, onWallpaper, onSticker }: Props) {
   const [busy, setBusy] = useState(false);
   const [wallBusy, setWallBusy] = useState<'leather' | 'parchment' | null>(null);
   const wallpaper = async (paper: 'leather' | 'parchment') => {
@@ -64,6 +65,7 @@ export function Results({ result, style, onRegenerate, onSwitchPlanet, onSave, o
     { label: "Grimoire'a kaydet", Icon: BookmarkPlus, onClick: onSave, primary: true },
     { label: 'Yapımı göster', Icon: Eye, onClick: onConstruction },
     { label: 'Editörde aç', Icon: PenTool, onClick: onEditor },
+    { label: 'Çıkartma yap', Icon: StickyNote, onClick: onSticker },
   ];
 
   return (

@@ -29,6 +29,8 @@ interface StickerState {
   border: Weight;
   stroke: Weight;
   cutLine: boolean;
+  shape: 'square' | 'rect';
+  rounded: boolean;
 }
 
 const DEFAULTS: StickerState = {
@@ -44,9 +46,11 @@ const DEFAULTS: StickerState = {
   border: 'mid',
   stroke: 'mid',
   cutLine: false,
+  shape: 'square',
+  rounded: false,
 };
 
-const BORDER: Record<Weight, number> = { thin: 26, mid: 44, bold: 66 };
+const BORDER: Record<Weight, number> = { thin: 50, mid: 100, bold: 170 };
 const STROKE: Record<Weight, number> = { thin: 11, mid: 16, bold: 23 };
 const WEIGHT_LABEL: Record<Weight, string> = { thin: 'İnce', mid: 'Orta', bold: 'Kalın' };
 const LATIN_KEY = 'builtin:cormorant';
@@ -64,8 +68,7 @@ function Chips<T extends string>({ value, options, onChange }: { value: T; optio
 }
 
 /**
- * Black-and-white die-cut stickers: the shape gets a smooth white (or black)
- * border that follows its outline, like a sticker cut around the drawing.
+ * Black-and-white stickers: the drawing centred on a square or rectangular card.
  */
 export function StickerMaker({ notify }: { notify: (m: string) => void }) {
   const [st, setSt] = useLocalStorage<StickerState>('sigil-forge:sticker:v1', DEFAULTS, (raw) => ({ ...DEFAULTS, ...(raw as Partial<StickerState>) }));
@@ -97,8 +100,7 @@ export function StickerMaker({ notify }: { notify: (m: string) => void }) {
     });
   }, [st.kind, st.text, st.latin, st.cursive, st.pen, ready, stack]);
 
-  // Content box, then padding for the border (+ cut line) on every side.
-  const pad = R + (st.cutLine ? 14 : 0) + 24;
+  const pad = R;
   let cw = 0;
   let ch = 0;
   let content: React.ReactNode = null;
@@ -109,7 +111,6 @@ export function StickerMaker({ notify }: { notify: (m: string) => void }) {
       <>
         {st.ring && (
           <>
-            <circle cx={450} cy={450} r={440} fill={paper} />
             <circle cx={450} cy={450} r={440 - ringW / 2} fill="none" stroke={ink} strokeWidth={ringW} />
             <circle cx={450} cy={450} r={440 - ringW * 2.6} fill="none" stroke={ink} strokeWidth={ringW * 0.45} />
           </>
@@ -140,41 +141,16 @@ export function StickerMaker({ notify }: { notify: (m: string) => void }) {
       </g>
     );
   }
-  const VW = cw + pad * 2;
-  const VH = ch + pad * 2;
+  // Square: the longer side wins. Rectangle: hugs the content, never narrower than 3:2.
+  let VW = cw + pad * 2;
+  let VH = ch + pad * 2;
+  if (st.shape === 'square') VW = VH = Math.max(VW, VH);
+  else if (VW < VH * 1.5) VW = VH * 1.5;
+  const ox = (VW - cw) / 2;
+  const oy = (VH - ch) / 2;
   const has = !!content;
-
-  /** Blur the silhouette and threshold it: a smooth, rounded outline at distance ≈ 2σ. */
-  const filter = (
-    <filter id="sticker-cut" filterUnits="userSpaceOnUse" x={0} y={0} width={VW} height={VH} colorInterpolationFilters="sRGB">
-      <feGaussianBlur in="SourceAlpha" stdDeviation={R / 2} result="b1" />
-      <feComponentTransfer in="b1" result="m1">
-        <feFuncA type="linear" slope={600} intercept={-15} />
-      </feComponentTransfer>
-      <feFlood floodColor={paper} result="pc" />
-      <feComposite in="pc" in2="m1" operator="in" result="border" />
-      {st.cutLine ? (
-        <>
-          <feGaussianBlur in="SourceAlpha" stdDeviation={R / 2 + 5} result="b2" />
-          <feComponentTransfer in="b2" result="m2">
-            <feFuncA type="linear" slope={600} intercept={-15} />
-          </feComponentTransfer>
-          <feFlood floodColor={ink} result="ic" />
-          <feComposite in="ic" in2="m2" operator="in" result="cut" />
-          <feMerge>
-            <feMergeNode in="cut" />
-            <feMergeNode in="border" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </>
-      ) : (
-        <feMerge>
-          <feMergeNode in="border" />
-          <feMergeNode in="SourceGraphic" />
-        </feMerge>
-      )}
-    </filter>
-  );
+  const corner = st.rounded ? Math.min(VW, VH) * 0.06 : 0;
+  const frameInset = Math.min(VW, VH) * 0.035;
 
   const fileBase = `cikartma-${slugify(st.kind === 'seal' ? st.name || 'muhur' : st.text.slice(0, 24) || 'yazi')}`;
 
@@ -189,7 +165,7 @@ export function StickerMaker({ notify }: { notify: (m: string) => void }) {
       const w = Math.round(VW * k);
       const h = Math.round(VH * k);
       triggerDownload(await svgToPngBlob(serialize(svgRef.current, w, h), w, h), `${fileBase}.png`);
-      notify('Çıkartma indirildi · arka planı saydam');
+      notify('Çıkartma indirildi');
     } finally {
       setBusy(null);
     }
@@ -285,13 +261,29 @@ export function StickerMaker({ notify }: { notify: (m: string) => void }) {
           </>
         )}
 
-        <div className="grid grid-cols-2 gap-4 border-t border-gold/15 pt-4">
+        <div className="border-t border-gold/15 pt-4">
+          <p className="label mb-2">Biçim</p>
+          <div className="flex flex-wrap gap-2">
+            <Chips
+              value={st.shape}
+              options={[
+                ['square', 'Kare'],
+                ['rect', 'Dikdörtgen'],
+              ]}
+              onChange={(shape) => set({ shape })}
+            />
+            <button className="chip" data-active={st.rounded} onClick={() => set({ rounded: !st.rounded })}>
+              Yuvarlak köşe
+            </button>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-4">
           <div>
             <p className="label mb-2">Çizgi</p>
             <Chips value={st.stroke} options={(['thin', 'mid', 'bold'] as Weight[]).map((w) => [w, WEIGHT_LABEL[w]])} onChange={(stroke) => set({ stroke })} />
           </div>
           <div>
-            <p className="label mb-2">Kenar</p>
+            <p className="label mb-2">Kenar boşluğu</p>
             <Chips value={st.border} options={(['thin', 'mid', 'bold'] as Weight[]).map((w) => [w, WEIGHT_LABEL[w]])} onChange={(border) => set({ border })} />
           </div>
         </div>
@@ -299,13 +291,13 @@ export function StickerMaker({ notify }: { notify: (m: string) => void }) {
           <Chips
             value={st.inverted ? 'white' : 'black'}
             options={[
-              ['black', 'Siyah çizim · beyaz kenar'],
-              ['white', 'Beyaz çizim · siyah kenar'],
+              ['black', 'Beyaz zemin'],
+              ['white', 'Siyah zemin'],
             ]}
             onChange={(v) => set({ inverted: v === 'white' })}
           />
           <button className="chip flex items-center gap-1.5" data-active={st.cutLine} onClick={() => set({ cutLine: !st.cutLine })}>
-            <Scissors size={12} /> Kesim çizgisi
+            <Scissors size={12} /> İnce çerçeve
           </button>
         </div>
 
@@ -317,7 +309,7 @@ export function StickerMaker({ notify }: { notify: (m: string) => void }) {
             <FileImage size={14} /> {busy === 'sheet' ? 'Hazırlanıyor…' : 'A4 sayfa · 6 adet'}
           </button>
         </div>
-        <p className="font-serif text-xs italic text-mute">Tek çıkartmanın arka planı saydam. A4 sayfası çıkartma kâğıdına basmak için; kesim çizgisi makas ya da kesme makinesi için yol gösterir.</p>
+        <p className="font-serif text-xs italic text-mute">A4 sayfası çıkartma kâğıdına basmak için; çıkartmaların arasında kesmeye yetecek boşluk var.</p>
       </section>
 
       <section className="min-w-0">
@@ -332,10 +324,20 @@ export function StickerMaker({ notify }: { notify: (m: string) => void }) {
         >
           {has ? (
             <svg ref={svgRef} xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${VW.toFixed(1)} ${VH.toFixed(1)}`} className="max-h-full w-full drop-shadow-[0_10px_24px_rgba(0,0,0,0.55)]" role="img" aria-label="Çıkartma önizlemesi">
-              <defs>{filter}</defs>
-              <g filter="url(#sticker-cut)">
-                <g transform={`translate(${pad.toFixed(1)} ${pad.toFixed(1)})`}>{content}</g>
-              </g>
+              <rect width={VW} height={VH} rx={corner} fill={paper} />
+              {st.cutLine && (
+                <rect
+                  x={frameInset}
+                  y={frameInset}
+                  width={VW - frameInset * 2}
+                  height={VH - frameInset * 2}
+                  rx={corner ? Math.max(0, corner - frameInset) : 0}
+                  fill="none"
+                  stroke={ink}
+                  strokeWidth={Math.max(3, Math.min(VW, VH) * 0.006)}
+                />
+              )}
+              <g transform={`translate(${ox.toFixed(1)} ${oy.toFixed(1)})`}>{content}</g>
             </svg>
           ) : (
             <p className="text-center font-serif text-lg italic text-ivory/70">{st.kind === 'seal' ? 'Bir isim yaz, mühür çıkartmaya dönüşsün.' : 'Bir şeyler yaz, yazı çıkartmaya dönüşsün.'}</p>

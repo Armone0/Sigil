@@ -13,7 +13,7 @@ import { useLocalStorage } from './hooks/useLocalStorage';
 import { useFonts } from './hooks/useFonts';
 import { Script } from './pages/Script';
 import { Letter } from './pages/Letter';
-import { Special } from './pages/Special';
+import { ForgeHub, WriteHub } from './pages/Hubs';
 import { Collection } from './pages/Collection';
 import { Construction } from './pages/Construction';
 import { Editor } from './pages/Editor';
@@ -148,15 +148,41 @@ export default function App() {
     navigate(to);
   };
 
+  /** Pair / birth seals hand their sigil to the editor as the current session. */
+  const openInEditor = (name: string, settings: SigilSettings, nextStyle: SigilStyle) => {
+    if (!generateSigil(name, settings)) return notify('Bu isim okunamıyor');
+    setSession({ name: name.trim(), settings, style: nextStyle, entryId: null });
+    navigate('editor');
+  };
+
+  /** Seal → sticker maker, prefilled with this seal. */
+  const makeSticker = (r: SigilResult) => {
+    const key = 'sigil-forge:sticker:v1';
+    let prev: Record<string, unknown> = {};
+    try {
+      prev = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, unknown>;
+    } catch {
+      /* ignore */
+    }
+    try {
+      localStorage.setItem(key, JSON.stringify({ ...prev, kind: 'seal', name: r.originalName, planet: r.settings.planet }));
+    } catch {
+      /* ignore */
+    }
+    window.location.hash = '#script?tab=sticker';
+    window.scrollTo({ top: 0 });
+  };
+
   const needsSeal = route === 'seal' || route === 'construction' || route === 'editor';
 
   return (
     <div className="relative min-h-screen overflow-x-clip">
       <Atmosphere />
-      <Navbar route={route} navigate={navigate} grimoireCount={grimoire.entries.length} hasSession={!!result} />
+      <Navbar route={route} navigate={navigate} grimoireCount={grimoire.entries.length} />
 
       <AnimatePresence mode="wait">
         <motion.main
+          className="pb-20 sm:pb-0"
           key={route}
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -164,7 +190,16 @@ export default function App() {
           transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
         >
           {route === 'home' && <Home onStart={() => navigate('forge')} onGrimoire={() => navigate('grimoire')} />}
-          {route === 'forge' && <Generator initialName={session?.name ?? ''} initialSettings={session?.settings ?? null} onForge={forge} />}
+          {route === 'forge' && (
+            <ForgeHub
+              single={<Generator initialName={session?.name ?? ''} initialSettings={session?.settings ?? null} onForge={forge} />}
+              notify={notify}
+              onOpen={openInEditor}
+              lastName={result ? session?.name ?? null : null}
+              onShowLast={() => navigate('seal')}
+              onEditLast={() => navigate('editor')}
+            />
+          )}
           {needsSeal && !result && (
             <div className="mx-auto flex max-w-md flex-col items-center px-6 pt-24 text-center">
               <p className="font-serif text-xl italic text-mute">Henüz bir mühür oluşturulmadı.</p>
@@ -185,6 +220,7 @@ export default function App() {
               onPng={() => exportPng(result, style)}
               onSvg={() => void exportSvg(result, style)}
               onWallpaper={(paper) => exportWallpaper(result, style, paper)}
+              onSticker={() => makeSticker(result)}
             />
           )}
           {route === 'construction' && result && <Construction result={result} style={style} onBack={() => navigate('seal')} />}
@@ -202,8 +238,10 @@ export default function App() {
             />
           )}
           {route === 'letter' && <Letter notify={notify} />}
-          {route === 'special' && <Special notify={notify} />}
           {route === 'script' && (
+            <WriteHub
+              notify={notify}
+              workshop={
             <Script
               notify={notify}
               hasSeal={!!result}
@@ -216,6 +254,8 @@ export default function App() {
                 navigate('editor');
                 notify('Yazıt mühre eklendi');
               }}
+            />
+              }
             />
           )}
           {route === 'grimoire' && (

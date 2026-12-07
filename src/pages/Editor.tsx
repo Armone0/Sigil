@@ -16,6 +16,7 @@ import {
   Type,
   Undo2,
   Wand2,
+  Heart,
 } from 'lucide-react';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { PlanetPicker } from '../components/PlanetPicker';
@@ -47,7 +48,15 @@ interface Props {
 const MARKER_LABELS: Record<MarkerStyle, string> = { classic: 'Klasik', 'circle-arrow': 'Daire & ok', minimal: 'Sade', none: 'Yok' };
 const BORDER_LABELS: Record<BorderStyle, string> = { none: 'Yok', single: 'Tek', double: 'Çift', runic: 'Runik', zodiac: 'Zodyak' };
 
-type Tab = 'lines' | 'circles' | 'shapes' | 'script' | 'display' | 'seal';
+type Tab = 'lines' | 'circles' | 'shapes' | 'script' | 'display' | 'seal' | 'pair';
+const PARTNER_COLORS: [string, string][] = [
+  ['#cf5040', 'Kırmızı'],
+  ['#d8dde6', 'Gümüş'],
+  ['#6f8fd8', 'Gece mavisi'],
+  ['#4fb08a', 'Zümrüt'],
+  ['#a77ad6', 'Mor'],
+];
+
 const TABS: { id: Tab; label: string; Icon: typeof Spline }[] = [
   { id: 'lines', label: 'Çizgiler', Icon: Spline },
   { id: 'circles', label: 'Daireler', Icon: CircleDot },
@@ -55,6 +64,7 @@ const TABS: { id: Tab; label: string; Icon: typeof Spline }[] = [
   { id: 'script', label: 'Yazıt', Icon: Type },
   { id: 'display', label: 'Görünüm', Icon: Eye },
   { id: 'seal', label: 'Mühür', Icon: Wand2 },
+  { id: 'pair', label: 'Çift', Icon: Heart },
 ];
 
 export function Editor({ result, style, entryTitle, onApply, onSave, onPng, onSvg, onConstruction }: Props) {
@@ -354,6 +364,51 @@ export function Editor({ result, style, entryTitle, onApply, onSave, onPng, onSv
                   <p className="font-display text-[0.65rem] tracking-[0.2em] text-gold">{result.sequence.join(' · ')}</p>
                 </>
               )}
+
+              {tab === 'pair' && (
+                <>
+                  <div>
+                    <label htmlFor="ed-partner" className="label mb-1.5 block">
+                      İkinci isim
+                    </label>
+                    <input
+                      id="ed-partner"
+                      className="field"
+                      value={style.partner?.name ?? ''}
+                      maxLength={40}
+                      placeholder="Aynı karede ikinci iz"
+                      autoComplete="off"
+                      onChange={(e) =>
+                        setStyle({ partner: e.target.value ? { color: PARTNER_COLORS[0][0], knots: true, ...style.partner, name: e.target.value } : undefined }, 'partner-name')
+                      }
+                    />
+                    <p className="mt-1 font-serif text-sm italic text-mute">İkinci isim aynı gezegen karesinde, kendi renginde çizilir. Çizgi, çerçeve ve süsler ikisine birden uygulanır.</p>
+                  </div>
+                  {style.partner && (
+                    <>
+                      <div>
+                        <p className="label mb-2">İkinci izin rengi</p>
+                        <div className="flex flex-wrap gap-2">
+                          {PARTNER_COLORS.map(([c, l]) => (
+                            <button
+                              key={c}
+                              className="chip flex items-center gap-1.5"
+                              data-active={style.partner?.color === c}
+                              onClick={() => style.partner && setStyle({ partner: { ...style.partner, color: c } }, 'partner-color')}
+                            >
+                              <span className="h-3 w-3 rounded-full" style={{ background: c }} /> {l}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <Toggle label="Kesişme düğümleri" checked={style.partner.knots} onChange={(knots) => style.partner && setStyle({ partner: { ...style.partner, knots } }, 'partner-knots')} />
+                      <button className="label hover:text-[#d9907a]" onClick={() => setStyle({ partner: undefined }, 'partner-remove')}>
+                        Tek mühre dön
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -429,6 +484,8 @@ function resetTab(tab: Tab, settings: SigilSettings, style: SigilStyle): Snapsho
       return { settings, style: { ...style, inscription: { ...d.inscription } } };
     case 'display':
       return { settings, style: { ...style, showGrid: d.showGrid, showNumbers: d.showNumbers, rotation: d.rotation } };
+    case 'pair':
+      return { settings, style: { ...style, partner: undefined } };
     case 'seal':
       return { settings: { ...settings, method: ds.method, mapping: ds.mapping, reduction: ds.reduction }, style };
   }
