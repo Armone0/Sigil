@@ -13,6 +13,7 @@ import { useLocalStorage } from './hooks/useLocalStorage';
 import { useFonts } from './hooks/useFonts';
 import { Script } from './pages/Script';
 import { Letter } from './pages/Letter';
+import { Special } from './pages/Special';
 import { Collection } from './pages/Collection';
 import { Construction } from './pages/Construction';
 import { Editor } from './pages/Editor';
@@ -45,6 +46,7 @@ export default function App() {
   const entry = session?.entryId ? (grimoire.entries.find((e) => e.id === session.entryId) ?? null) : null;
 
   const notify = useCallback((msg: string) => setToast(msg), []);
+
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 2600);
@@ -94,6 +96,16 @@ export default function App() {
       notify('PNG indirildi · 2048 px');
     } catch {
       notify('PNG oluşturulamadı — SVG dene');
+    }
+  };
+  const exportWallpaper = async (r: SigilResult | null, s: SigilStyle, paper: 'leather' | 'parchment') => {
+    if (!r) return;
+    try {
+      const { downloadWallpaperPng } = await import('./engine/svgExporter');
+      await downloadWallpaperPng(r, s, paper, fonts);
+      notify('Duvar kâğıdı indirildi · 1170 × 2532');
+    } catch {
+      notify('Duvar kâğıdı oluşturulamadı');
     }
   };
   const exportSvg = async (r: SigilResult | null, s: SigilStyle) => {
@@ -172,6 +184,7 @@ export default function App() {
               onEditor={() => navigate('editor')}
               onPng={() => exportPng(result, style)}
               onSvg={() => void exportSvg(result, style)}
+              onWallpaper={(paper) => exportWallpaper(result, style, paper)}
             />
           )}
           {route === 'construction' && result && <Construction result={result} style={style} onBack={() => navigate('seal')} />}
@@ -189,6 +202,7 @@ export default function App() {
             />
           )}
           {route === 'letter' && <Letter notify={notify} />}
+          {route === 'special' && <Special notify={notify} />}
           {route === 'script' && (
             <Script
               notify={notify}

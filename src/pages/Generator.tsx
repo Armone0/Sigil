@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { NameInput } from '../components/NameInput';
+import { PlanetHours } from '../components/PlanetHours';
 import { PlanetPicker } from '../components/PlanetPicker';
 import { KAMEAS } from '../engine/magicSquare';
 import { MAPPING_LIST, REDUCTIONS, validateName } from '../engine/numerology';
@@ -61,6 +62,7 @@ export function Generator({ initialName, initialSettings, onForge }: Props) {
         <p className="mt-3 text-center font-serif text-base italic text-mute">
           {kamea.glyph} {kamea.name} · {kamea.metal} · {kamea.day} — {kamea.lore}
         </p>
+        <PlanetHours planet={settings.planet} onPick={(p) => setSettings({ ...defaultSettings(p), method: settings.method, lineStyle: settings.lineStyle })} />
       </div>
 
       <button onClick={() => setAdvanced((a) => !a)} className="label mt-8 flex items-center gap-2 transition-colors hover:text-gold">

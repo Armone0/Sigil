@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
-export type Route = 'home' | 'forge' | 'seal' | 'construction' | 'editor' | 'grimoire' | 'script' | 'letter';
-const ROUTES: Route[] = ['home', 'forge', 'seal', 'construction', 'editor', 'grimoire', 'script', 'letter'];
+export type Route = 'home' | 'forge' | 'seal' | 'construction' | 'editor' | 'grimoire' | 'script' | 'letter' | 'special';
+const ROUTES: Route[] = ['home', 'forge', 'seal', 'construction', 'editor', 'grimoire', 'script', 'letter', 'special'];
 
 function parse(): Route {
   const h = window.location.hash.replace(/^#\/?/, '').split(/[?&]/)[0];

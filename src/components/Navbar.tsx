@@ -1,4 +1,4 @@
-import { BookOpen, Flame, Mail, PenTool, Type } from 'lucide-react';
+import { BookOpen, Flame, Mail, PenTool, Type, Sparkles } from 'lucide-react';
 import type { Route } from '../hooks/useHashRoute';
 
 interface Props {
@@ -13,6 +13,7 @@ const LINKS: { to: Route; label: string; Icon: typeof Flame; needsSession?: bool
   { to: 'editor', label: 'Editör', Icon: PenTool, needsSession: true },
   { to: 'script', label: 'Yazı', Icon: Type },
   { to: 'letter', label: 'Mektup', Icon: Mail },
+  { to: 'special', label: 'Özel', Icon: Sparkles },
   { to: 'grimoire', label: 'Grimoire', Icon: BookOpen },
 ];
 

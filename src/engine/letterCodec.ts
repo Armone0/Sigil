@@ -20,6 +20,8 @@ export interface Letter {
   initial: boolean;
   pen?: PenKind;
   ornament?: 'tezhip' | 'sade';
+  /** ISO time before which the seal stays locked (time-locked letter). */
+  unlockAt?: string;
 }
 
 export type LetterPaper = 'leather' | 'parchment';
@@ -130,6 +132,7 @@ export async function decodeLetter(code: string, password?: string): Promise<Let
     initial: raw.initial !== false,
     pen: raw.pen === 'fine' || raw.pen === 'broad' || raw.pen === 'hat' ? raw.pen : 'mono',
     ornament: raw.ornament === 'sade' ? 'sade' : 'tezhip',
+    unlockAt: typeof raw.unlockAt === 'string' && !Number.isNaN(Date.parse(raw.unlockAt)) ? raw.unlockAt : undefined,
   };
 }
 

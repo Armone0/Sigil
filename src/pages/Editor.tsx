@@ -41,6 +41,7 @@ interface Props {
   onPng: () => Promise<void>;
   onSvg: () => void;
   onConstruction: () => void;
+  /** Show the private runic alphabet. */
 }
 
 const MARKER_LABELS: Record<MarkerStyle, string> = { classic: 'Klasik', 'circle-arrow': 'Daire & ok', minimal: 'Sade', none: 'Yok' };
@@ -104,15 +105,22 @@ export function Editor({ result, style, entryTitle, onApply, onSave, onPng, onSv
           <h1 className="gold-text mt-1 font-display text-2xl tracking-[0.2em] sm:text-4xl">{result.originalName}</h1>
           {entryTitle && <p className="mt-1 font-serif text-sm italic text-mute">“{entryTitle}” sayfası düzenleniyor</p>}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button className="btn h-10 w-10 p-0" disabled={cursor === 0} onClick={() => jump(cursor - 1)} aria-label="Geri al" title="Geri al">
             <Undo2 size={16} />
           </button>
           <button className="btn h-10 w-10 p-0" disabled={cursor >= history.length - 1} onClick={() => jump(cursor + 1)} aria-label="Yinele" title="Yinele">
             <Redo2 size={16} />
           </button>
-          <button className="btn h-10 px-3 text-[0.58rem]" onClick={() => commit({ settings, style: { ...DEFAULT_STYLE } }, 'reset')} title="Görünümü sıfırla">
-            <RotateCcw size={14} /> Sıfırla
+          <button className="btn h-10 px-3 text-[0.58rem]" onClick={() => commit(resetTab(tab, settings, style), `reset-${tab}`)} title="Sadece bu sekmedeki ayarları sıfırla">
+            <RotateCcw size={14} /> Sekmeyi sıfırla
+          </button>
+          <button
+            className="btn h-10 px-3 text-[0.58rem]"
+            onClick={() => commit({ settings: defaultSettings(settings.planet), style: { ...DEFAULT_STYLE, ornaments: [...DEFAULT_STYLE.ornaments] } }, 'reset-all')}
+            title="Mühür ayarları ve görünüm varsayılana döner"
+          >
+            <RotateCcw size={14} /> Hepsini sıfırla
           </button>
         </div>
       </div>
@@ -397,3 +405,32 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
     </button>
   );
 }
+
+
+/** Puts back only what the given tab controls. */
+function resetTab(tab: Tab, settings: SigilSettings, style: SigilStyle): Snapshot {
+  const d = DEFAULT_STYLE;
+  const ds = defaultSettings(settings.planet);
+  const isRing = (o: Ornament) => o.shape === 'circle';
+  switch (tab) {
+    case 'lines':
+      return {
+        settings: { ...settings, lineStyle: ds.lineStyle, variant: ds.variant },
+        style: { ...style, strokeWidth: d.strokeWidth, color: d.color, lineCap: d.lineCap, markerStyle: d.markerStyle },
+      };
+    case 'circles':
+      return {
+        settings,
+        style: { ...style, borderStyle: d.borderStyle, ringCount: d.ringCount, glow: d.glow, ornaments: [...style.ornaments.filter((o) => !isRing(o)), ...d.ornaments.filter(isRing)] },
+      };
+    case 'shapes':
+      return { settings, style: { ...style, ornaments: [...style.ornaments.filter(isRing), ...d.ornaments.filter((o) => !isRing(o))] } };
+    case 'script':
+      return { settings, style: { ...style, inscription: { ...d.inscription } } };
+    case 'display':
+      return { settings, style: { ...style, showGrid: d.showGrid, showNumbers: d.showNumbers, rotation: d.rotation } };
+    case 'seal':
+      return { settings: { ...settings, method: ds.method, mapping: ds.mapping, reduction: ds.reduction }, style };
+  }
+}
+

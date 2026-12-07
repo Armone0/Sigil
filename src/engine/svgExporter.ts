@@ -6,7 +6,8 @@ import type { SigilResult, SigilStyle } from '../types/sigil';
 import { CARD_FORMATS, CardSheet, type CardProps } from '../components/CardSheet';
 import { LetterSheet } from '../components/LetterSheet';
 import { slugify, svgToPngBlob, triggerDownload } from './download';
-import type { Letter } from './letterCodec';
+import type { Letter, LetterPaper } from './letterCodec';
+import { PAPERS, PaperSurface } from '../components/Paper';
 
 // ─────────────────────────────────────────────────────────────
 //  Export: the exact same renderer, rendered statically.
@@ -49,9 +50,44 @@ export async function downloadPng(result: SigilResult, style: SigilStyle, fonts:
 
 // ── Letters ─────────────────────────────────────────────────
 
-export async function downloadLetterPng(letter: Letter, fontKey: string, fonts: FontsContextValue, px = 1600) {
+function letterMarkup(letter: Letter, fontKey: string, plain: boolean, fonts: FontsContextValue, idPrefix: string, minHeight = 0) {
+  const markup = renderToStaticMarkup(createElement(FontsContext.Provider, { value: fonts }, createElement(LetterSheet, { letter, fontKey, plain, idPrefix, minHeight })));
+  const vb = markup.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+  return { markup, w: vb ? Number(vb[1]) : 1000, h: vb ? Number(vb[2]) : 1300 };
+}
+
+/** Runic and Latin versions of the same letter, side by side, in one PNG. */
+export async function downloadLetterPairPng(letter: Letter, runicKey: string, latinKey: string, fonts: FontsContextValue, px = 2400) {
+  // Measure both pages, then draw them at the same height.
+  const tall = Math.max(letterMarkup(letter, runicKey, false, fonts, 'pa').h, letterMarkup(letter, latinKey, true, fonts, 'pb').h);
+  const a = letterMarkup(letter, runicKey, false, fonts, 'pa', tall);
+  const b = letterMarkup(letter, latinKey, true, fonts, 'pb', tall);
+  const PAD = 56;
+  const GAP = 48;
+  const CAP = 64;
+  const H = Math.max(a.h, b.h);
+  const VW = PAD * 2 + a.w + GAP + b.w;
+  const VH = PAD * 2 + H + CAP;
+  const nest = (s: { markup: string; w: number; h: number }, x: number) =>
+    s.markup.replace('<svg ', `<svg x="${x}" y="${PAD + (H - s.h) / 2}" width="${s.w}" height="${s.h}" `);
+  const label = (text: string, cx: number) =>
+    `<text x="${cx}" y="${PAD + H + CAP * 0.72}" text-anchor="middle" font-family="Cinzel, Georgia, serif" font-size="22" letter-spacing="8" fill="#8C826F">${text}</text>`;
+  const bg = letter.paper === 'parchment' ? '#1a1410' : '#090909';
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${Math.round((px * VH) / VW)}" viewBox="0 0 ${VW} ${VH}">` +
+    `<rect width="${VW}" height="${VH}" fill="${bg}"/>` +
+    nest(a, PAD) +
+    nest(b, PAD + a.w + GAP) +
+    label('RUNİK', PAD + a.w / 2) +
+    label('LATİN', PAD + a.w + GAP + b.w / 2) +
+    `</svg>`;
+  const blob = await svgToPngBlob(svg, px, Math.round((px * VH) / VW));
+  triggerDownload(blob, `mektup-yan-yana-${slugify(letter.subject || letter.to || 'mühür')}.png`);
+}
+
+export async function downloadLetterPng(letter: Letter, fontKey: string, fonts: FontsContextValue, px = 1600, plain = false) {
   const markup = renderToStaticMarkup(
-    createElement(FontsContext.Provider, { value: fonts }, createElement(LetterSheet, { letter, fontKey, idPrefix: 'lx' })),
+    createElement(FontsContext.Provider, { value: fonts }, createElement(LetterSheet, { letter, fontKey, plain, idPrefix: 'lx' })),
   );
   const vb = markup.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
   const w = vb ? Number(vb[1]) : 1000;
@@ -68,4 +104,30 @@ export async function downloadCardPng(props: CardProps, fonts: FontsContextValue
   const [w, h] = CARD_FORMATS[props.format].px;
   const blob = await svgToPngBlob(markup.replace('<svg ', `<svg width="${w}" height="${h}" `), w, h);
   triggerDownload(blob, `kart-${slugify(props.text)}.png`);
+}
+
+// ── Phone wallpaper ─────────────────────────────────────────
+
+/** The sigil centred on black leather or burnt parchment, sized for a phone screen (1170 × 2532). */
+export async function downloadWallpaperPng(result: SigilResult, style: SigilStyle, paper: LetterPaper, fonts: FontsContextValue, W = 1170, H = 2532) {
+  const colors = PAPERS[paper];
+  const sigilStyle: SigilStyle = { ...style, color: paper === 'parchment' ? colors.accent : style.color, glow: paper === 'parchment' ? 0 : style.glow };
+  const size = W * 0.86;
+  const markup = renderToStaticMarkup(
+    createElement(
+      FontsContext.Provider,
+      { value: fonts },
+      createElement(
+        'svg',
+        { xmlns: 'http://www.w3.org/2000/svg', viewBox: `0 0 ${W} ${H}`, width: W, height: H },
+        createElement('rect', { width: W, height: H, fill: '#0b0907' }),
+        createElement(PaperSurface, { paper, pid: 'wall', W, H }),
+        createElement('line', { x1: W * 0.3, y1: H * 0.27, x2: W * 0.7, y2: H * 0.27, stroke: colors.line, strokeWidth: 2, opacity: 0.45 }),
+        createElement('line', { x1: W * 0.3, y1: H * 0.73, x2: W * 0.7, y2: H * 0.73, stroke: colors.line, strokeWidth: 2, opacity: 0.45 }),
+        createElement(SigilRenderer, { result, style: sigilStyle, animate: false, staticId: 'wall-sigil', x: (W - size) / 2, y: (H - size) / 2 + H * 0.02, width: size, height: size }),
+      ),
+    ),
+  );
+  const blob = await svgToPngBlob(markup, W, H);
+  triggerDownload(blob, `${fileSlug(result)}-duvar-kagidi-${paper === 'parchment' ? 'parsomen' : 'deri'}.png`);
 }

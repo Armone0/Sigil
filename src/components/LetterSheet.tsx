@@ -1,17 +1,15 @@
 import { motion } from 'framer-motion';
-import { useMemo, type Ref } from 'react';
+import { useEffect, useMemo, type Ref } from 'react';
+import { playQuillScratch, playStamp } from '../engine/sounds';
 import type { Letter } from '../engine/letterCodec';
-import { normalizeName } from '../engine/numerology';
-import { DEFAULT_STYLE } from '../engine/ornaments';
 import { defaultSettings, generateSigil } from '../engine/sigilGenerator';
 import { layoutBlock, type BlockResult } from '../engine/typography';
 import { useFonts } from '../hooks/useFonts';
-import type { SigilStyle } from '../types/sigil';
 import { InkText, pieceBox, writingDuration, writingSchedule } from './InkText';
 import { Quill, type QuillStop } from './Quill';
 import { PAPERS, PaperSurface } from './Paper';
 import { TezhipDivider, TezhipFrame } from './Tezhip';
-import { SigilRenderer } from './SigilRenderer';
+import { WaxSeal } from './WaxSeal';
 
 interface Props {
   letter: Letter;
@@ -22,6 +20,12 @@ interface Props {
   animate?: boolean;
   /** Plain, easy-to-read rendering (used for the Latin translation). */
   plain?: boolean;
+  /** Make the page at least this tall (to match a companion page). */
+  minHeight?: number;
+  /** The seal has been broken: leave it off the page. */
+  noSeal?: boolean;
+  /** Quill scratching and the seal's thud while it is written. */
+  sound?: boolean;
   idPrefix?: string;
 }
 
@@ -36,36 +40,14 @@ export function formatDate(iso: string): string {
   return y && m && d ? `${d}.${m}.${y}` : iso;
 }
 
-/** Which name the seal is made from: the sender, or sender + addressee when the name is too short. */
-export function sealName(letter: Pick<Letter, 'from' | 'to'>): string {
-  const from = letter.from.trim();
-  if (normalizeName(from).length >= 3) return from;
-  const both = `${from}${letter.to.trim()}`;
-  return normalizeName(both).length >= 3 ? both : 'Sigil';
-}
-
-export function plainSealStyle(color: string, strokeWidth = 10): SigilStyle {
-  return {
-    ...DEFAULT_STYLE,
-    color,
-    strokeWidth,
-    glow: 0.35,
-    showGrid: false,
-    showNumbers: false,
-    borderStyle: 'none',
-    ringCount: 0,
-    ornaments: [],
-    markerStyle: 'classic',
-    inscription: { ...DEFAULT_STYLE.inscription, placement: 'none', text: '' },
-  };
-}
+import { sealName } from './sealStyle';
+export { plainSealStyle, sealName } from './sealStyle';
 
 /** The letter as one SVG page: addressee, date, subject, body, signature and the sender's seal. */
-export function LetterSheet({ letter, fontKey, className, svgRef, animate = false, plain = false, idPrefix = 'letter' }: Props) {
+export function LetterSheet({ letter, fontKey, className, svgRef, animate = false, plain = false, minHeight = 0, noSeal = false, sound = false, idPrefix = 'letter' }: Props) {
   const { stack, ready } = useFonts();
   const fonts = ready ? stack(fontKey) : null;
   const paper = PAPERS[letter.paper ?? 'leather'];
-  const parchment = letter.paper === 'parchment';
   const tezhip = false; // letters keep their classic frame
   const M = tezhip ? 150 : 104;
   const INNER = W - M * 2;
@@ -88,6 +70,21 @@ export function LetterSheet({ letter, fontKey, className, svgRef, animate = fals
       sign: block(letter.from, 42 * zoom, 'right', 600),
     };
   }, [fonts, letter, plain]);
+
+  // Writing time (same arithmetic as the layout below) — drives the sounds.
+  const writing = useMemo(() => {
+    if (!layout) return null;
+    let end = 0.3;
+    for (const b of [layout.to, layout.date, layout.subject, layout.body, layout.sign]) if (b) end += writingDuration(b, SPEED) + 0.25;
+    return { start: 0.3, end };
+  }, [layout]);
+
+  useEffect(() => {
+    if (!animate || !sound || !writing) return;
+    const stop = playQuillScratch(writing.start, writing.end - writing.start);
+    if (!noSeal) playStamp(writing.end + 0.1);
+    return stop;
+  }, [animate, sound, writing, noSeal]);
 
   if (!layout) {
     return (
@@ -124,9 +121,9 @@ export function LetterSheet({ letter, fontKey, className, svgRef, animate = fals
     add(layout.sign, W - M - layout.sign.width, y, paper.accent, 'sign');
     y += layout.sign.height + 30;
   }
-  const sealSize = 250;
-  const sealY = y;
-  const H = Math.max(y + sealSize + (tezhip ? 170 : 100), 900);
+  const sealSize = noSeal ? 0 : 250;
+  const H = Math.max(y + sealSize + (tezhip ? 170 : 100), 900, minHeight);
+  const sealY = H - sealSize - (tezhip ? 170 : 100);
   const sealDelay = animate ? t : 0;
   // Quill path: one stop per stroke, at the moment that stroke is written.
   const quillStops: QuillStop[] = [];
@@ -204,16 +201,7 @@ export function LetterSheet({ letter, fontKey, className, svgRef, animate = fals
           transition={{ delay: sealDelay, duration: 0.7, ease: [0.2, 1.4, 0.4, 1] }}
           style={{ transformOrigin: `${W / 2}px ${sealY + sealSize / 2}px` }}
         >
-          {parchment && <circle cx={W / 2} cy={sealY + sealSize / 2} r={sealSize * 0.43} fill={`url(#${pid}-wax)`} filter={`url(#${pid}-waxedge)`} />}
-          <SigilRenderer
-            result={seal}
-            style={plainSealStyle(parchment ? '#f2c6a6' : '#C6A45C', parchment ? 11 : 10)}
-            x={(W - sealSize) / 2 + (parchment ? sealSize * 0.1 : 0)}
-            y={sealY + (parchment ? sealSize * 0.1 : 0)}
-            width={parchment ? sealSize * 0.8 : sealSize}
-            height={parchment ? sealSize * 0.8 : sealSize}
-            staticId={`${idPrefix}-seal`}
-          />
+          {!noSeal && <WaxSeal seal={seal} cx={W / 2} cy={sealY + sealSize / 2} r={sealSize * 0.46} id={`${idPrefix}-wax`} />}
         </motion.g>
       )}
       {animate && quillStops.length > 1 && <Quill stops={quillStops} id={`${idPrefix}-quill`} />}

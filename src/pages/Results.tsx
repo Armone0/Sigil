@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { BookmarkPlus, Download, Eye, FileCode2, PenTool, RefreshCw } from 'lucide-react';
+import { BookmarkPlus, Download, Eye, FileCode2, PenTool, RefreshCw, Smartphone } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { SaturnSquare } from '../components/SaturnSquare';
 import { SigilRenderer } from '../components/SigilRenderer';
@@ -18,12 +18,22 @@ interface Props {
   onEditor: () => void;
   onPng: () => Promise<void>;
   onSvg: () => void;
+  onWallpaper: (paper: 'leather' | 'parchment') => Promise<void>;
 }
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
-export function Results({ result, style, onRegenerate, onSwitchPlanet, onSave, onConstruction, onEditor, onPng, onSvg }: Props) {
+export function Results({ result, style, onRegenerate, onSwitchPlanet, onSave, onConstruction, onEditor, onPng, onSvg, onWallpaper }: Props) {
   const [busy, setBusy] = useState(false);
+  const [wallBusy, setWallBusy] = useState<'leather' | 'parchment' | null>(null);
+  const wallpaper = async (paper: 'leather' | 'parchment') => {
+    setWallBusy(paper);
+    try {
+      await onWallpaper(paper);
+    } finally {
+      setWallBusy(null);
+    }
+  };
   const { kamea, settings } = result;
   const drawKey = `${result.geometry.pathD}`;
 
@@ -123,6 +133,23 @@ export function Results({ result, style, onRegenerate, onSwitchPlanet, onSave, o
                 {label}
               </button>
             ))}
+          </section>
+          <section className="panel p-4">
+            <p className="label flex items-center gap-2">
+              <Smartphone size={13} /> Telefon duvar kâğıdı
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {(
+                [
+                  ['leather', 'Siyah deri'],
+                  ['parchment', 'Parşömen'],
+                ] as const
+              ).map(([p, l]) => (
+                <button key={p} className="btn px-2 text-[0.6rem]" disabled={wallBusy !== null} onClick={() => void wallpaper(p)}>
+                  <Download size={14} strokeWidth={1.4} /> {wallBusy === p ? 'Hazırlanıyor…' : l}
+                </button>
+              ))}
+            </div>
           </section>
         </div>
       </div>
